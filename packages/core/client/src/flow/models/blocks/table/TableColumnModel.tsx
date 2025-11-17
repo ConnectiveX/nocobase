@@ -82,7 +82,7 @@ export class TableColumnModel extends DisplayItemModel {
       .getFields()
       .map((field: CollectionField) => {
         const binding = this.getDefaultBindingByField(ctx, field, { fallbackToTargetTitleField: true });
-        if (!binding) return null;
+        if (!binding || field.options?.treeChildren) return null;
         const fieldModel = binding.modelName;
         const fieldPath = ctx.fieldPath ? `${ctx.fieldPath}.${field.name}` : field.name;
         return {
@@ -180,7 +180,7 @@ export class TableColumnModel extends DisplayItemModel {
               {(() => {
                 const err = this['__autoFlowError'];
                 if (err) throw err;
-                return cellRenderer(value, record, index);
+                return cellRenderer(value, record, record.__index || index);
               })()}
             </ErrorBoundary>
           </FlowModelProvider>
@@ -197,7 +197,7 @@ export class TableColumnModel extends DisplayItemModel {
     return (value, record, index) => (
       <>
         {this.mapSubModels('field', (field) => {
-          const fork = field.createFork({}, `${index}`);
+          const fork = field.createFork({}, `${record.__index || index}`);
           const recordMeta: PropertyMetaFactory = createRecordMetaFactory(
             () => fork.context.collection,
             fork.context.t('Current record'),
@@ -220,9 +220,10 @@ export class TableColumnModel extends DisplayItemModel {
             get: () => record,
             resolveOnServer: true,
             meta: recordMeta,
+            cache: false,
           });
           fork.context.defineProperty('recordIndex', {
-            get: () => index,
+            get: () => record.__index || index,
           });
           const namePath = this.context.prefixFieldPath ? this.fieldPath.split('.').pop() : this.fieldPath;
           const value = get(record, namePath);
