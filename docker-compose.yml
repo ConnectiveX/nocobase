@@ -1,80 +1,52 @@
-version: "3"
+version: '3'
+
 networks:
   nocobase:
     driver: bridge
+
 services:
-  verdaccio:
-    image: verdaccio/verdaccio
+  app:
+    image: nocobase/nocobase:latest-full
+    restart: always
     networks:
       - nocobase
+    depends_on:
+      - postgres
     environment:
-      VERDACCIO_PORT: ${VERDACCIO_PORT}
-    restart: always
-    ports:
-      - "${VERDACCIO_PORT}:${VERDACCIO_PORT}"
-  mysql:
-    image: mysql:8
-    environment:
-      MYSQL_DATABASE: ${DB_DATABASE}
-      MYSQL_USER: ${DB_USER}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
-    restart: always
-    ports:
-      - "${DB_MYSQL_PORT}:3306"
-    networks:
-      - nocobase
-  kingbase:
-    image: registry.cn-shanghai.aliyuncs.com/nocobase/kingbase:v009r001c001b0030_single_x86
-    platform: linux/amd64
-    restart: always
-    privileged: true
-    networks:
-      - nocobase
-    ports:
-      - "${DB_KINGBASE_PORT}:54321"
-    environment:
-      ENABLE_CI: no
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD}
-      DB_MODE: pg
-      NEED_START: yes
-    command: ["/usr/sbin/init"]
+      # The application's secret key, used to generate user tokens, etc.
+      # If APP_KEY is changed, old tokens will also become invalid.
+      # It can be any random string, and make sure it is not exposed.
+      - APP_KEY=iuah3z9E2ieHBE35
+      # Database type, supports postgres, mysql, mariadb
+      - DB_DIALECT=postgres
+      # Database host, can be replaced with the IP of an existing database server
+      - DB_HOST=postgres
+      # Database port
+      - DB_PORT=5432
+      # Database name
+      - DB_DATABASE=nocobase
+      # Database user
+      - DB_USER=nocoDBUser42
+      # Database password
+      - DB_PASSWORD=handle.4NextData!
+      # Timezone
+      - TZ=UTC
     volumes:
-      - ./storage/db/kingbase:/home/kingbase/userdata
+      - ./storage:/app/nocobase/storage
+    ports:
+      - '13000:80'
+    # init: true
+
+  # If using an existing database server, postgres service can be omitted
   postgres:
-    image: postgres:latest
+    image: postgres:16
     restart: always
-    networks:
-      - nocobase
     command: postgres -c wal_level=logical
-    ports:
-      - "${DB_POSTGRES_PORT}:5432"
-    volumes:
-      - ./storage/db/postgres/backups:/backups
     environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_DB: ${DB_DATABASE}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-  adminer:
-    image: nocobase/adminer
-    restart: always
+      POSTGRES_USER: nocoDBUser42
+      POSTGRES_DB: nocobase
+      POSTGRES_PASSWORD: handle.4NextData!
+    volumes:
+      - ./storage/db/postgres:/var/lib/postgresql/data
     networks:
       - nocobase
-    ports:
-      - ${ADMINER_PORT}:8080
-    volumes:
-      - ./:/var/www/app
-  nocobase:
-    image: node:16-stretch-slim
-    networks:
-      - nocobase
-    command: [ "yarn", "start" ]
-    working_dir: /app
-    env_file: ./.env
-    volumes:
-      - ./:/app
-    expose:
-      - ${APP_PORT}
-    ports:
-      - "${APP_PORT}:${APP_PORT}"
