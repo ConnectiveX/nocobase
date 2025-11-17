@@ -20,81 +20,77 @@ import { Context, Next } from '@nocobase/actions';
 
 export const setMainDepartment = async (ctx: Context, next: Next) => {
   await next();
-  const { associatedName, resourceName, associatedIndex, actionName, values } = ctx.action.params;
+
+  const { associatedName, resourceName, associatedIndex, actionName, values, filterByTk } = ctx.action.params;
+
+  // When operating from department side: departments.members
   if (associatedName === 'departments' && resourceName === 'members' && values?.length) {
+    const userRepo = ctx.db.getRepository('users');
     const throughRepo = ctx.db.getRepository('departmentsUsers');
-    const usersHasMain = await throughRepo.find({
-      filter: {
-        userId: {
-          $in: values,
-        },
-        isMain: true,
-      },
-    });
-    const userIdsHasMain = usersHasMain.map((item) => item.userId);
+
     if (actionName === 'add' || actionName === 'set') {
-      await throughRepo.update({
-        filter: {
-          userId: {
-            $in: values.filter((id) => !userIdsHasMain.includes(id)),
-          },
-          departmentId: associatedIndex,
-        },
-        values: {
-          isMain: true,
-        },
-      });
+      // Set first main if not have one
+      for (const userId of values) {
+        const user = await userRepo.findOne({ filterByTk: userId, fields: ['id', 'mainDepartmentId'] });
+        if (!user?.mainDepartmentId) {
+          await userRepo.update({
+            filterByTk: userId,
+            values: { mainDepartmentId: associatedIndex },
+          });
+        }
+      }
       return;
     }
 
     if (actionName === 'remove') {
-      const userIdsHasNoMain = values.filter((id) => !userIdsHasMain.includes(id));
-      for (const userId of userIdsHasNoMain) {
-        const firstDept = await throughRepo.findOne({
-          filter: {
-            userId,
-          },
-        });
-        if (firstDept) {
-          await throughRepo.update({
-            filter: {
-              userId,
-              departmentId: firstDept.departmentId,
-            },
-            values: {
-              isMain: true,
-            },
+      for (const userId of values) {
+        const user = await userRepo.findOne({ filterByTk: userId, fields: ['id', 'mainDepartmentId'] });
+        if (user?.mainDepartmentId === Number(associatedIndex)) {
+          const firstDept = await throughRepo.findOne({
+            filter: { userId },
+          });
+          await userRepo.update({
+            filterByTk: userId,
+            values: { mainDepartmentId: firstDept ? firstDept.departmentId : null },
           });
         }
       }
     }
   }
 
+  // When operating from user side: users.departments
   if (associatedName === 'users' && resourceName === 'departments' && ['add', 'remove', 'set'].includes(actionName)) {
+    const userRepo = ctx.db.getRepository('users');
     const throughRepo = ctx.db.getRepository('departmentsUsers');
-    const hasMain = await throughRepo.findOne({
-      filter: {
-        userId: associatedIndex,
-        isMain: true,
-      },
-    });
-    if (hasMain) {
-      return;
+    const user = await userRepo.findOne({ filterByTk: associatedIndex, fields: ['id', 'mainDepartmentId'] });
+
+    // If user has no main OR current main department is no longer associated, pick a new one from remaining
+    let hasValidMain = false;
+    if (user?.mainDepartmentId) {
+      const existingAssoc = await throughRepo.findOne({
+        filter: { userId: associatedIndex, departmentId: user.mainDepartmentId },
+      });
+      hasValidMain = !!existingAssoc;
     }
-    const firstDept = await throughRepo.findOne({
-      filter: {
-        userId: associatedIndex,
-      },
+
+    if (!hasValidMain) {
+      const firstDept = await throughRepo.findOne({
+        filter: { userId: associatedIndex },
+      });
+      await userRepo.update({
+        filterByTk: associatedIndex,
+        values: { mainDepartmentId: firstDept ? firstDept.departmentId : null },
+      });
+    }
+
+    // 给成员设置部门的时候，如果只有一个部门的时候，应该自动设置为主属部门
+    const deptUsers = await throughRepo.find({
+      filter: { userId: associatedIndex },
     });
-    if (firstDept) {
-      await throughRepo.update({
-        filter: {
-          userId: associatedIndex,
-          departmentId: firstDept.departmentId,
-        },
-        values: {
-          isMain: true,
-        },
+    if (deptUsers.length === 1) {
+      await userRepo.update({
+        filterByTk: associatedIndex,
+        values: { mainDepartmentId: deptUsers[0].departmentId },
       });
     }
   }
